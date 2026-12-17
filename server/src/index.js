@@ -1,0 +1,10 @@
+import 'dotenv/config';import express from 'express';import cors from 'cors';import helmet from 'helmet';import mongoose from 'mongoose';import path from 'node:path';import {fileURLToPath} from 'node:url';import {auth,tasks,ai} from './routes.js';
+const {CLIENT_ORIGIN='http://localhost:5173',PORT=5000}=process.env;
+const app=express();app.disable('x-powered-by');app.use(helmet({contentSecurityPolicy:{directives:{'style-src':["'self'","'unsafe-inline'"]}}}));if(!process.env.VERCEL)app.use(cors({origin:CLIENT_ORIGIN}));app.use(express.json({limit:'32kb'}));
+app.get('/api/health',(_req,res)=>res.json({status:mongoose.connection.readyState===1?'ok':'unavailable'}));app.use('/api/auth',auth);app.use('/api/tasks',tasks);app.use('/api/ai',ai);app.use('/api',(_req,res)=>res.status(404).json({error:'Endpoint not found.'}));
+const dist=fileURLToPath(new URL('../../client/dist/',import.meta.url));app.use(express.static(dist));app.get('*',(_req,res,next)=>res.sendFile(path.join(dist,'index.html'),err=>{if(err)next(err)}));
+app.use((err,_req,res,_next)=>{if(err.code===11000)return res.status(409).json({error:'An account with this email already exists.'});const status=err.status||500;if(status>=500)console.error('Server request failed');res.status(status).json({error:status>=500&&status!==502&&status!==503?'Unexpected server error.':err.message});});
+let connectionPromise;
+export async function connectDatabase(){const {MONGODB_URI,JWT_SECRET}=process.env;if(!MONGODB_URI||!JWT_SECRET||JWT_SECRET.length<32||JWT_SECRET.startsWith('replace-'))throw new Error('Server configuration missing.');if(mongoose.connection.readyState===1)return;if(!connectionPromise)connectionPromise=mongoose.connect(MONGODB_URI,{serverSelectionTimeoutMS:8000}).finally(()=>{connectionPromise=undefined;});await connectionPromise;}
+export default app;
+if(!process.env.VERCEL && process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){try{await connectDatabase();app.listen(PORT,()=>console.log('TaskFlow API on port '+PORT));}catch{console.error('Database connection or server configuration failed.');process.exit(1);}}

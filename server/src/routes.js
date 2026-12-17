@@ -1,0 +1,15 @@
+import {Router} from 'express';import bcrypt from 'bcryptjs';import {rateLimit} from 'express-rate-limit';import {User,Task} from './models.js';import {tokenFor,requireAuth} from './auth.js';import {validate,registerSchema,loginSchema,taskSchema,patchSchema,aiSchema} from './validation.js';import {suggest} from './ai.js';
+const wrap=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
+const publicUser=u=>({id:String(u._id),name:u.name,email:u.email});
+const limiter=(limit,windowMs)=>rateLimit({limit,windowMs,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Too many requests. Try again later.'}});
+export const auth=Router();auth.use(limiter(30,15*60*1000));
+auth.post('/register',wrap(async(req,res)=>{const {name,email,password}=validate(registerSchema,req.body);const passwordHash=await bcrypt.hash(password,12);const user=await User.create({name,email,passwordHash});res.status(201).json({user:publicUser(user),token:tokenFor(user._id)});}));
+auth.post('/login',wrap(async(req,res)=>{const {email,password}=validate(loginSchema,req.body);const user=await User.findOne({email}).select('+passwordHash');if(!user||!await bcrypt.compare(password,user.passwordHash))return res.status(401).json({error:'Invalid email or password.'});res.json({user:publicUser(user),token:tokenFor(user._id)});}));
+export const tasks=Router();tasks.use(requireAuth);
+tasks.get('/',wrap(async(req,res)=>{const rows=await Task.find({owner:req.userId}).sort({createdAt:-1});res.json(rows);}));
+tasks.post('/',wrap(async(req,res)=>{const data=validate(taskSchema,req.body);const task=await Task.create({...data,owner:req.userId});res.status(201).json(task);}));
+const owned=req=>{if(!/^[a-f\d]{24}$/i.test(req.params.id))throw Object.assign(new Error('Task not found.'),{status:404});return {_id:req.params.id,owner:req.userId};};
+tasks.get('/:id',wrap(async(req,res)=>{const t=await Task.findOne(owned(req));if(!t)return res.status(404).json({error:'Task not found.'});res.json(t);}));
+tasks.patch('/:id',wrap(async(req,res)=>{const filter=owned(req);const data=validate(patchSchema,req.body);const t=await Task.findOneAndUpdate(filter,{$set:data},{new:true,runValidators:true});if(!t)return res.status(404).json({error:'Task not found.'});res.json(t);}));
+tasks.delete('/:id',wrap(async(req,res)=>{const t=await Task.findOneAndDelete(owned(req));if(!t)return res.status(404).json({error:'Task not found.'});res.status(204).end();}));
+export const ai=Router();ai.use(requireAuth,limiter(20,60*1000));ai.post('/suggest',wrap(async(req,res)=>{const {title,context}=validate(aiSchema,req.body);res.json(await suggest(title,context));}));

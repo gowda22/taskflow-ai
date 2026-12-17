@@ -1,0 +1,3 @@
+import jwt from 'jsonwebtoken';
+export function tokenFor(id){return jwt.sign({sub:String(id)},process.env.JWT_SECRET,{expiresIn:'2h',algorithm:'HS256',issuer:'taskflow-api',audience:'taskflow-web'});}
+export function requireAuth(req,res,next){const header=req.get('Authorization')||'';if(!header.startsWith('Bearer '))return res.status(401).json({error:'Please sign in.'});try{const p=jwt.verify(header.slice(7),process.env.JWT_SECRET,{algorithms:['HS256'],issuer:'taskflow-api',audience:'taskflow-web'});if(typeof p.sub!=='string'||!/^[a-f\d]{24}$/i.test(p.sub))throw new Error();req.userId=p.sub;next();}catch{return res.status(401).json({error:'Session expired or invalid. Sign in again.'});}}

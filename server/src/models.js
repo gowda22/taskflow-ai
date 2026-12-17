@@ -1,0 +1,5 @@
+import mongoose from 'mongoose';
+const {Schema,model}=mongoose;
+const userSchema=new Schema({name:{type:String,required:true,trim:true,maxlength:80},email:{type:String,required:true,unique:true,lowercase:true,trim:true},passwordHash:{type:String,required:true,select:false}},{timestamps:true});
+const taskSchema=new Schema({owner:{type:Schema.Types.ObjectId,ref:'User',required:true,index:true},title:{type:String,required:true,trim:true,maxlength:120},description:{type:String,default:'',maxlength:2000},priority:{type:String,enum:['low','medium','high'],default:'medium'},status:{type:String,enum:['pending','in-progress','completed'],default:'pending'},category:{type:String,default:'General',maxlength:60},deadline:{type:String,default:null},subtasks:{type:[String],default:[]}},{timestamps:true});
+taskSchema.index({owner:1,createdAt:-1});export const User=model('User',userSchema);export const Task=model('Task',taskSchema);
